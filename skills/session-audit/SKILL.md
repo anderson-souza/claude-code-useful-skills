@@ -4,7 +4,7 @@ description: Audits a past Claude Code session from its transcript and writes an
 license: CC-BY-4.0
 metadata:
   author: Anderson Souza
-  version: 1.0.0
+  version: 1.0.1
 ---
 
 # Session Audit
@@ -21,7 +21,7 @@ If the request already names the session (an id, id prefix or path, or explicitl
 - **Sessão específica**: another session. → run `--list`, show the id, start time and title of the recent sessions, and ask which one; the newest entry, marked "(provavelmente a sessão atual)", is this conversation, so leave it out of the choices. → pass the chosen id.
 
 ```bash
-python3 ~/.claude/skills/session-audit/scripts/parse_session.py --list [--project <repo dir>]
+python3 "${CLAUDE_SKILL_DIR}/scripts/parse_session.py" --list [--project <repo dir>]
 ```
 
 `--current` takes the most recently modified transcript, which is normally this conversation. If another Claude session in the same project wrote more recently, it picks that one instead, so check the title it prints in Step 2 and, if it is wrong, ask the user for the id. A current-session report is partial: it stops before the command that generated it, and the report says so.
@@ -31,7 +31,7 @@ With no session argument and no `--current`, the script picks the previous sessi
 ## Step 2: Measure
 
 ```bash
-python3 ~/.claude/skills/session-audit/scripts/parse_session.py [SESSION | --current] [--project DIR] [--pause-min 30]
+python3 "${CLAUDE_SKILL_DIR}/scripts/parse_session.py" [SESSION | --current] [--project DIR] [--pause-min 30]
 ```
 
 Expected output: a short summary (title, period, active vs waiting time, categories, counts, cost, number of verification warnings) and the path of `audit.json` in `~/.claude/session-audits/`. Tell the user which session was picked (id and title) so they can correct a wrong default.
@@ -56,7 +56,7 @@ If `checks` or `skipped` are non-empty, the report shows them under "Qualidade d
 
 ## Step 4: Write findings
 
-Read `references/heuristics.md` now, then write the findings next to the audit, as `<audit name>.findings.json` (e.g. `2026-11-28-5f9ab5d1.findings.json`). Times in `audit.json` are UTC; the report shows local time, so convert before quoting a time in evidence:
+Read `${CLAUDE_SKILL_DIR}/references/heuristics.md` now, then write the findings next to the audit, as `<audit name>.findings.json` (e.g. `2026-11-28-5f9ab5d1.findings.json`). Times in `audit.json` are UTC; the report shows local time, so convert before quoting a time in evidence:
 
 ```json
 [
@@ -72,7 +72,7 @@ Rules:
 ## Step 5: Render
 
 ```bash
-python3 ~/.claude/skills/session-audit/scripts/render_report.py <audit.json> --findings <findings.json>
+python3 "${CLAUDE_SKILL_DIR}/scripts/render_report.py" <audit.json> --findings <findings.json>
 ```
 
 Expected output: `Relatório: <path>.html (N achados)`. The HTML is self-contained (no network). Do not publish it as an Artifact unless the user asks: transcripts can contain private code and paths.

@@ -12,15 +12,23 @@
     {
       "name": "session-audit",
       "description": "Audita uma sessão do Claude Code a partir do transcript e gera um relatório HTML interativo com linha do tempo, tokens, custo, subagentes e sugestões de melhoria.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": {
         "name": "Anderson Souza"
       },
       "source": "./",
       "strict": false,
-      "skills": ["./skills/session-audit"],
+      "skills": [
+        "./skills/session-audit"
+      ],
       "category": "productivity",
-      "keywords": ["session", "audit", "transcript", "report", "timeline"]
+      "keywords": [
+        "session",
+        "audit",
+        "transcript",
+        "report",
+        "timeline"
+      ]
     }
   ]
 }
