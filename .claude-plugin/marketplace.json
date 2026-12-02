@@ -1,0 +1,26 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "useful-skills",
+  "owner": {
+    "name": "Anderson Souza"
+  },
+  "metadata": {
+    "description": "Coleção pessoal de skills úteis para o Claude Code.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "session-audit",
+      "description": "Audita uma sessão do Claude Code a partir do transcript e gera um relatório HTML interativo com linha do tempo, tokens, custo, subagentes e sugestões de melhoria.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Anderson Souza"
+      },
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/session-audit"],
+      "category": "productivity",
+      "keywords": ["session", "audit", "transcript", "report", "timeline"]
+    }
+  ]
+}

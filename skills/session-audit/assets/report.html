@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auditoria de Sessão</title>
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1d1b;--muted:#6b6b66;--line:#e3e3de;--accent:#3a5ccc;
+--c-model:#5b7fe0;--c-tool:#e0913a;--c-permission:#c94f7c;--c-question:#9b59c9;--c-user:#45a37a;
+--c-background:#9aa3ad;--c-pause:#d4d4cf;--hi:#c0392b;--mid:#d68910;--lo:#7f8c8d}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151514;--panel:#1f1f1d;--ink:#ececE8;
+--muted:#9a9a94;--line:#33332f;--c-pause:#3a3a36;--c-background:#5f6770}}
+:root[data-theme="dark"]{--bg:#151514;--panel:#1f1f1d;--ink:#ececE8;--muted:#9a9a94;--line:#33332f;
+--c-pause:#3a3a36;--c-background:#5f6770}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1280px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:32px 0 10px}
+.muted{color:var(--muted)}.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:16px}
+.card .v{font-size:20px;font-weight:600}.card .k{color:var(--muted);font-size:12px}
+.bar{display:flex;height:22px;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
+.bar span{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px;font-size:12px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.tl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.tl-wrap svg{display:block}
+.tl-ctrl{display:flex;gap:12px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500;position:sticky;top:0;background:var(--panel);cursor:pointer;white-space:nowrap}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl{max-height:520px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;color:#fff}
+.sev-alta{background:var(--hi)}.sev-média,.sev-media{background:var(--mid)}.sev-baixa{background:var(--lo)}
+.finding{margin-bottom:10px}.finding h3{font-size:14px;margin:4px 0}
+.finding p{margin:4px 0}
+details{margin-bottom:8px}summary{cursor:pointer;font-weight:500;padding:6px 0}
+input,select,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);
+border-radius:6px;padding:4px 8px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:6px 9px;border-radius:6px;
+font-size:12px;max-width:420px;display:none;z-index:9;white-space:pre-wrap}
+.err{color:var(--hi);font-weight:600}
+.mini{display:flex;height:8px;width:120px;border-radius:3px;overflow:hidden;background:var(--line)}
+@media (max-width:640px){.hide-sm{display:none}}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="tip"></div>
+<script type="application/json" id="audit">__AUDIT__</script>
+<script type="application/json" id="findings">__FINDINGS__</script>
+<script>
+(function(){
+const A=JSON.parse(document.getElementById('audit').textContent);
+const F=JSON.parse(document.getElementById('findings').textContent)||[];
+const CATS={model:'Modelo pensando/gerando',tool:'Execução de tools',permission:'Permissão + execução',
+question:'Aguardando resposta a pergunta',user:'Aguardando próximo prompt',background:'Aguardando tarefa em 2º plano',
+pause:'Pausa (fora das médias)'};
+const app=document.getElementById('app'), tip=document.getElementById('tip');
+const T=s=>new Date(s).getTime()/1000;
+function el(tag,attrs,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){
+ if(k==='class')e.className=v;else if(k==='style')e.style.cssText=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);
+ else e.setAttribute(k,v)}for(const c of kids.flat()){if(c==null)continue;e.append(c.nodeType?c:document.createTextNode(String(c)))}return e}
+function dur(s){if(s==null)return'—';s=Math.round(s);if(s<60)return s+'s';const m=Math.floor(s/60);
+ if(m<60)return m+'m '+String(s%60).padStart(2,'0')+'s';return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m'}
+function hm(s){return new Date(s).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}
+function dt(s){return new Date(s).toLocaleString('pt-BR')}
+function num(n){return n==null?'—':Number(n).toLocaleString('pt-BR')}
+function color(c){return'var(--c-'+c+')'}
+function showTip(ev,text){tip.textContent=text;tip.style.display='block';
+ const x=Math.min(ev.clientX+12,innerWidth-tip.offsetWidth-8);tip.style.left=x+'px';tip.style.top=(ev.clientY+14)+'px'}
+function hideTip(){tip.style.display='none'}
+function section(title,...kids){return[el('h2',{},title),...kids]}
+function table(cols,rows,opts){opts=opts||{};let sortKey=null,asc=true;const tb=el('tbody');
+ const head=el('tr',{},cols.map(c=>el('th',{onclick:()=>{asc=sortKey===c.k?!asc:false;sortKey=c.k;draw()}},c.h)));
+ function draw(){let r=rows.slice();if(sortKey){const c=cols.find(c=>c.k===sortKey);const get=c.sort||(x=>x[sortKey]);
+  r.sort((a,b)=>{const x=get(a),y=get(b);return(x>y?1:x<y?-1:0)*(asc?1:-1)})}
+  tb.replaceChildren(...r.map(row=>el('tr',{},cols.map(c=>{const v=c.f?c.f(row):row[c.k];
+   return el('td',{class:(c.n?'n ':'')+(c.cls||'')},v)}))))}
+ draw();return el('div',{class:'tbl',style:opts.h?'max-height:'+opts.h:''},el('table',{},el('thead',{},head),tb))}
+
+const S=A.summary,M=A.meta,tok=S.tokens||{};
+const sideBySide=Object.keys(CATS).filter(c=>S.cats[c]);
+app.append(...[el('h1',{},M.title||'Sessão sem título'),
+ A.partial?el('div',{class:'panel',style:'border-color:var(--mid);margin:8px 0'},
+  '⚠ Sessão em andamento: relatório parcial, até '+dt(S.end)+'.'):null,
+ el('div',{class:'muted mono'},A.session_id+' · '+dt(S.start)+' → '+dt(S.end)),
+ el('div',{class:'muted'},[M.branches.length?'Branch: '+M.branches.join(', '):null,
+  Object.keys(M.models).length?'Modelos: '+Object.entries(M.models).map(([k,v])=>k+' ('+v+')').join(', '):null,
+  M.permission_mode?'Modo: '+M.permission_mode:null,'Claude Code '+(M.version||'?')].filter(Boolean).join(' · ')),
+ M.prs.length?el('div',{},'PRs: ',M.prs.map(u=>el('a',{href:u},u+' '))):null].filter(Boolean));
+const cards=[['Duração total',dur(S.wall_s)],['Claude ativo',dur(S.active_s)],['Esperando você',dur(S.waiting_s)],
+ ['Pausas',dur(S.cats.pause||0)],['Custo registrado',M.cost?'US$ '+M.cost.totalCostUSD.toFixed(2):'—'],
+ ['Turnos / prompts',S.turns+' / '+S.prompts],['Chamadas à API',num(S.api_calls)],
+ ['Tools (erros)',S.tool_calls+' ('+S.tool_errors+')'],['Subagentes',S.subagents],
+ ['Tokens de saída',num(tok.output)],['Cache lido',num(tok.cache_read)],['Cache escrito',num(tok.cache_write)],
+ ['Compactações',S.compactions],['Interrupções',S.interrupts]];
+if(M.cost&&M.cost.totalLinesAdded!=null)cards.push(['Linhas +/−',M.cost.totalLinesAdded+' / '+M.cost.totalLinesRemoved]);
+app.append(el('div',{class:'cards'},cards.map(([k,v])=>el('div',{class:'panel card'},el('div',{class:'v'},v),el('div',{class:'k'},k)))));
+
+const total=sideBySide.reduce((a,c)=>a+S.cats[c],0)||1;
+app.append(...section('Para onde foi o tempo (fio principal)',el('div',{class:'panel'},
+ el('div',{class:'bar'},sideBySide.map(c=>el('span',{style:'width:'+(S.cats[c]/total*100)+'%;background:'+color(c),
+  onmousemove:e=>showTip(e,CATS[c]+': '+dur(S.cats[c])+' ('+(S.cats[c]/total*100).toFixed(1)+'%)'),onmouseleave:hideTip}))),
+ el('div',{class:'legend'},sideBySide.map(c=>el('span',{},el('i',{style:'background:'+color(c)}),
+  CATS[c]+' — '+dur(S.cats[c])+' ('+(S.cats[c]/total*100).toFixed(1)+'%)'))),
+ el('p',{class:'muted',style:'margin:8px 0 0;font-size:12px'},
+  '“Permissão + execução”: o transcript não registra quando a permissão foi concedida, só quando a tool terminou. '+
+  'Intervalos de espera acima de '+Math.round(A.pause_threshold_s/60)+' min viram “Pausa”.'))));
+
+if(F.length){app.append(...section('Achados',...F.map(f=>el('div',{class:'panel finding'},
+ el('span',{class:'badge sev-'+(f.severity||'baixa')},f.severity||'baixa'),el('h3',{},f.title),
+ f.evidence?el('p',{},el('b',{},'Evidência: '),f.evidence):null,
+ f.recommendation?el('p',{},el('b',{},'Sugestão: '),f.recommendation):null))))}
+else app.append(...section('Achados',el('p',{class:'muted'},'Nenhum arquivo de achados foi fornecido.')));
+
+// timeline: pauses are drawn with a fixed width so active work stays readable
+const lanes=[{id:'main',label:'Principal'}].concat(A.subagents.map(s=>({id:s.id,label:(s.description||s.id).slice(0,28)})));
+const segs=A.segments.map(s=>({...s,a:T(s.start),b:T(s.end)}));
+const pauses=segs.filter(s=>s.lane==='main'&&s.cat==='pause').sort((x,y)=>x.a-y.a);
+const t0=T(S.start),PW=40,LH=26,LX=150;let scale=1;
+function X(t){let x=0,cur=t0;for(const p of pauses){if(t<=p.a)break;x+=(p.a-cur)*scale;
+ if(t<p.b)return LX+x+(t-p.a)/(p.b-p.a)*PW;x+=PW;cur=p.b}return LX+x+(t-cur)*scale}
+const tlBox=el('div',{class:'tl-wrap'});
+const zoom=el('input',{type:'range',min:'-3',max:'3',step:'0.1',value:'0',oninput:drawTL});
+function drawTL(){const active=Math.max(1,S.wall_s-pauses.reduce((a,p)=>a+p.b-p.a,0));
+ const avail=Math.max(600,(tlBox.clientWidth||1000)-LX-20-pauses.length*PW);scale=avail/active*Math.pow(2,+zoom.value);
+ const W=X(T(S.end))+20,H=30+lanes.length*LH+10,NS='http://www.w3.org/2000/svg';
+ const svg=document.createElementNS(NS,'svg');svg.setAttribute('width',W);svg.setAttribute('height',H);
+ const mk=(tag,at)=>{const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);return e};
+ lanes.forEach((l,i)=>{const y=30+i*LH;const tx=mk('text',{x:6,y:y+16,'font-size':11,fill:'var(--muted)'});
+  tx.textContent=l.label;svg.append(tx,mk('line',{x1:LX,x2:W,y1:y+LH-1,y2:y+LH-1,stroke:'var(--line)'}))});
+ A.turns.forEach(t=>{const x=X(T(t.start));svg.append(mk('line',{x1:x,x2:x,y1:14,y2:H,stroke:'var(--accent)','stroke-dasharray':'2 3',opacity:.6}));
+  const tx=mk('text',{x:x+3,y:12,'font-size':10,fill:'var(--accent)'});tx.textContent='T'+t.n;
+  tx.addEventListener('mousemove',e=>showTip(e,'Turno '+t.n+' — '+hm(t.start)+'\n'+t.text));tx.addEventListener('mouseleave',hideTip);svg.append(tx)});
+ const li=Object.fromEntries(lanes.map((l,i)=>[l.id,i]));
+ for(const s of segs){const i=li[s.lane];if(i==null)continue;const x=X(s.a),w=Math.max(1,X(s.b)-x),y=30+i*LH+4;
+  const r=mk('rect',{x,y,width:w,height:LH-9,fill:color(s.cat),rx:2});
+  r.addEventListener('mousemove',e=>showTip(e,CATS[s.cat]+(s.tool?' · '+s.tool:'')+'\n'+hm(s.start)+' → '+hm(s.end)+' ('+dur(s.b-s.a)+')'));
+  r.addEventListener('mouseleave',hideTip);svg.append(r)}
+ tlBox.replaceChildren(svg)}
+app.append(...section('Linha do tempo',el('div',{class:'tl-ctrl'},el('label',{},'Zoom ',zoom),
+ el('span',{class:'muted',style:'font-size:12px'},'Pausas aparecem comprimidas (largura fixa). Passe o mouse para detalhes.')),
+ tlBox,el('div',{class:'legend'},Object.keys(CATS).map(c=>el('span',{},el('i',{style:'background:'+color(c)}),CATS[c])))));
+
+const mini=t=>{const tt=Object.values(t.cats).reduce((a,b)=>a+b,0)||1;return el('div',{class:'mini'},
+ Object.keys(CATS).filter(c=>t.cats[c]).map(c=>el('span',{style:'width:'+(t.cats[c]/tt*100)+'%;background:'+color(c)})))};
+app.append(...section('Turnos',table([
+ {h:'#',k:'n',n:1},{h:'Início',k:'start',f:r=>hm(r.start)},{h:'Duração',k:'duration',n:1,f:r=>dur(r.duration)},
+ {h:'Origem',k:'origin',f:r=>r.origin==='prompt'?(r.command?'comando':'prompt'):'notificação'},
+ {h:'Texto',k:'text',f:r=>r.text},{h:'Distribuição',k:'cats',f:mini,sort:r=>r.cats.model||0},
+ {h:'Modelo',k:'m',n:1,f:r=>dur(r.cats.model||0),sort:r=>r.cats.model||0},
+ {h:'Tools',k:'tl',n:1,f:r=>dur(r.cats.tool||0),sort:r=>r.cats.tool||0},
+ {h:'Chamadas',k:'tool_calls',n:1},{h:'Tok. saída',k:'o',n:1,f:r=>num(r.tokens.output),sort:r=>r.tokens.output||0},
+ {h:'Erros',k:'errors',n:1,f:r=>r.errors?el('span',{class:'err'},r.errors):'0'}],A.turns)));
+
+app.append(...section('Tools',table([{h:'Tool',k:'tool'},{h:'Chamadas',k:'count',n:1},{h:'Erros',k:'errors',n:1},
+ {h:'Perm. manual',k:'manual_permission',n:1},{h:'Total',k:'total',n:1,f:r=>dur(r.total)},
+ {h:'Mediana',k:'median',n:1,f:r=>r.median==null?'—':r.median<60?r.median+'s':dur(r.median)},{h:'Máx',k:'max',n:1,f:r=>dur(r.max)}],A.tool_table)));
+
+if(A.subagents.length)app.append(...section('Subagentes',table([{h:'Descrição',k:'description'},{h:'Tipo',k:'type'},
+ {h:'Modelo',k:'model'},{h:'2º plano',k:'background',f:r=>r.background?'sim':'não'},{h:'Início',k:'start',f:r=>hm(r.start)},
+ {h:'Duração',k:'duration',n:1,f:r=>dur(r.duration)},{h:'Tools',k:'tool_calls',n:1},
+ {h:'Tok. saída',k:'o',n:1,f:r=>num(r.tokens.output),sort:r=>r.tokens.output||0},
+ {h:'Resposta',k:'result',f:r=>r.result}],A.subagents)));
+
+const G=A.signals,sig=[];
+const add=(title,rows,cols)=>{if(rows&&rows.length)sig.push(el('details',{class:'panel'},el('summary',{},title+' ('+rows.length+')'),table(cols,rows,{h:'320px'})))};
+add('Tools mais lentas',G.slowest_tools,[{h:'Tool',k:'tool'},{h:'Quando',k:'at',f:r=>hm(r.at)},{h:'Duração',k:'seconds',n:1,f:r=>dur(r.seconds)},{h:'Input',k:'input',cls:'mono'}]);
+add('Erros de tools',G.errors,[{h:'Tool',k:'tool'},{h:'Quando',k:'at',f:r=>hm(r.at)},{h:'Input',k:'input',cls:'mono'},{h:'Resultado',k:'result',cls:'mono'}]);
+add('Chamadas repetidas (mesmo input)',G.repeated_calls,[{h:'Tool',k:'tool'},{h:'Vezes',k:'count',n:1},{h:'Input',k:'input',cls:'mono'}]);
+add('Permissões aprovadas manualmente',G.manual_permissions,[{h:'Tool',k:'tool'},{h:'Vezes',k:'count',n:1},{h:'Tempo (perm.+exec.)',k:'seconds',n:1,f:r=>dur(r.seconds)},{h:'Exemplos',k:'examples',f:r=>r.examples.join(' | '),cls:'mono'}]);
+add('Tools negadas',G.denied_tools,[{h:'Tool',k:'tool'},{h:'Quando',k:'at',f:r=>hm(r.at)},{h:'Input',k:'input',cls:'mono'}]);
+add('Esperas longas (≥ 5 min)',G.long_user_waits,[{h:'Início',k:'at',f:r=>hm(r.at)},{h:'Duração',k:'seconds',n:1,f:r=>dur(r.seconds)},{h:'Tipo',k:'cat',f:r=>CATS[r.cat]}]);
+add('Read logo após Edit no mesmo arquivo',G.read_after_edit,[{h:'Arquivo',k:'file',cls:'mono'},{h:'Edit',k:'edit_at',f:r=>hm(r.edit_at)},{h:'Read',k:'read_at',f:r=>hm(r.read_at)}]);
+add('Saídas grandes (≥ 20 mil caracteres)',G.big_outputs,[{h:'Tool',k:'tool'},{h:'Quando',k:'at',f:r=>hm(r.at)},{h:'Caracteres',k:'chars',n:1,f:r=>num(r.chars)},{h:'Input',k:'input',cls:'mono'}]);
+add('Turnos interrompidos',G.interrupted_turns,[{h:'Turno',k:'turn',n:1},{h:'Texto',k:'text'}]);
+add('Turnos com mais tools',G.busiest_turns,[{h:'Turno',k:'turn',n:1},{h:'Tools',k:'tool_calls',n:1},{h:'Duração',k:'duration',n:1,f:r=>dur(r.duration)},{h:'Texto',k:'text'}]);
+app.append(...section('Sinais detectados',...(sig.length?sig:[el('p',{class:'muted'},'Nenhum sinal.')])));
+
+const q=el('input',{type:'search',placeholder:'Filtrar por texto…',oninput:drawLog});
+const toolSel=el('select',{onchange:drawLog},el('option',{value:''},'Todas as tools'),
+ [...new Set(A.tools.map(t=>t.name))].sort().map(n=>el('option',{value:n},n)));
+const laneName=Object.fromEntries(lanes.map(l=>[l.id,l.label]));const logBox=el('div');
+function drawLog(){const s=q.value.toLowerCase(),tn=toolSel.value;
+ const rows=A.tools.filter(t=>(!tn||t.name===tn)&&(!s||(t.input+' '+(t.result||'')).toLowerCase().includes(s)));
+ logBox.replaceChildren(table([{h:'Hora',k:'start',f:r=>hm(r.start)},{h:'Fio',k:'lane',f:r=>laneName[r.lane]||r.lane},
+  {h:'Tool',k:'name'},{h:'Duração',k:'duration',n:1,f:r=>dur(r.duration)},
+  {h:'Status',k:'error',f:r=>r.error?el('span',{class:'err'},'erro'):(r.permission==='user_temporary'?'aprovada manualmente':'ok')},
+  {h:'Input',k:'input',cls:'mono'},{h:'Resultado',k:'result',cls:'mono hide-sm'}],rows))}
+app.append(...section('Registro de tools',el('div',{class:'tl-ctrl'},q,toolSel),logBox));drawLog();
+
+const qual=[...A.checks];if(A.skipped.bad_lines)qual.push(A.skipped.bad_lines+' linha(s) inválida(s) ignorada(s).');
+const unk=Object.entries(A.skipped.unknown_types||{});if(unk.length)qual.push('Tipos de evento desconhecidos ignorados: '+unk.map(([k,v])=>k+' ×'+v).join(', '));
+(S.hook_errors||[]).forEach(h=>qual.push('Erro de hook em '+hm(h.at)+': '+h.errors));
+app.append(...section('Qualidade dos dados',el('div',{class:'panel'},qual.length?el('ul',{},qual.map(x=>el('li',{},x))):
+ el('span',{class:'muted'},'Todas as verificações passaram.'),el('p',{class:'muted mono'},'Fonte: '+A.path+' · gerado em '+dt(A.generated_at)))));
+drawTL();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(drawTL,150)});
+})();
+</script>
+</body>
+</html>
